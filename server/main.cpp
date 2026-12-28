@@ -22,6 +22,7 @@ using boost::asio::ip::tcp;
 
 enum ClientMode { NORMAL, PLAYING, WAITING, INGAME};
 using namespace std::string_literals;
+using Timer = boost::asio::steady_timer;
 
 class Client : public std::enable_shared_from_this<Client> {
 private:
@@ -29,7 +30,8 @@ private:
     int id, room_id;
     ClientMode mode;
     std::weak_ptr<Client> opponent;
-    // tcp::socket socket;
+    std::shared_ptr<Timer> waiting_timer;
+    
     std::string setup_name(int k) 
     { 
         std::stringstream ss; 
@@ -37,6 +39,14 @@ private:
         return ss.str(); 
     }
 public:
+    void set_waiting_timer(std::shared_ptr<Timer> timer) {
+        waiting_timer = std::move(timer);
+    }
+
+    void cancel_waiting_timer() {
+        if (waiting_timer)
+            waiting_timer->cancel();
+    }
     Client(int k) : name(setup_name(k)), id(k), mode{NORMAL}, room_id{-1} {}
     const std::string& get_name() const { return name; }
     ClientMode get_mode() const { return mode; }
@@ -90,6 +100,9 @@ public:
 
             client1->set_mode(PLAYING);
             client2->set_mode(PLAYING);
+            
+            client1->cancel_waiting_timer();
+            client2->cancel_waiting_timer();
         }
     }
 };
@@ -107,6 +120,11 @@ boost::asio::awaitable<void> serve(
     , Queue& client_queue)
 {
     std::shared_ptr<Client> client = std::make_shared<Client>(id);
+    auto waiting_timer = std::make_shared<boost::asio::steady_timer>(
+        co_await boost::asio::this_coro::executor
+    );
+
+    client->set_waiting_timer(waiting_timer);
     std::string message = make_daytime_string();
     char data_received[1024]{};
 
@@ -174,13 +192,20 @@ boost::asio::awaitable<void> serve(
         }
         else if(client->get_mode() == WAITING)
         {
-            boost::asio::steady_timer timer(
-                co_await boost::asio::this_coro::executor
+            waiting_timer->expires_after(std::chrono::seconds(7));
+
+            boost::system::error_code ec;
+
+            co_await waiting_timer->async_wait(
+                boost::asio::redirect_error(
+                    boost::asio::use_awaitable, ec
+                )
             );
+            if (ec == boost::asio::error::operation_aborted)
+                continue;
 
-            timer.expires_after(std::chrono::seconds(7));
-
-            co_await timer.async_wait(boost::asio::use_awaitable);
+            if (ec)
+                break;
 
             if (client->get_mode() != WAITING)
                 continue;
