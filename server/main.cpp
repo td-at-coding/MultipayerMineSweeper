@@ -255,10 +255,24 @@ boost::asio::awaitable<void> serve(
                     , boost::asio::buffer(ss.str())
                 );
             }
-            else if(ins == "exit")
+            else if(ins == "exit" or ins == "quit")
             {
                 co_await boost::asio::async_write(socket, boost::asio::buffer("GoodBye!"));
                 break;
+            }
+            else 
+            {
+                if(client->failed_connection())
+                {
+                    co_await boost::asio::async_write(
+                        socket
+                        , boost::asio::buffer("Failed!")
+                    );
+                    client->set_mode(NORMAL);
+                    continue;
+                }
+                std::cout << "ins: " << ins << std::endl;
+                co_await boost::asio::async_write(socket, boost::asio::buffer("Invalid instruction!"));
             }
         }
     }

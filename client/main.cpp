@@ -39,12 +39,17 @@ boost::asio::awaitable<void> read_loop(tcp::socket& socket) {
 			if (ec) break;
 			
             std::stringstream ss(data);
-            std::string res;
+            std::string res, res2;
 
-            ss >> res;
+            ss >> res >> res2;
+			std::cout << res << std::endl;
 			if(res == "GoodBye!")
 			{
 				break;
+			}
+			else if(res == "Start!" or res2 == "Start!")
+			{
+				mode = PLAYING;
 			}
 			else if(res == "Waiting...")
 			{
@@ -66,10 +71,11 @@ boost::asio::awaitable<void> read_loop(tcp::socket& socket) {
 			if (ec) break;
 
             std::stringstream ss(data);
-            std::string res;
-
-			ss >> res;
-			if(res == "Start!")
+            std::string res, res2;
+			
+			ss >> res >> res2;
+			std::cout << res << std::endl;
+			if(res == "Start!" or res2 == "Start!")
 			{
 				mode = PLAYING;
 			}
@@ -79,8 +85,10 @@ boost::asio::awaitable<void> read_loop(tcp::socket& socket) {
 			std::memset(&data, 0, 1024);
 			std::cout << "minesweeper (PlayMode)> ";
 			std::getline(std::cin, msg);
+			
 			co_await boost::asio::async_write(socket, boost::asio::buffer(msg));
-						auto [ec, n] = co_await socket.async_read_some(
+			
+			auto [ec, n] = co_await socket.async_read_some(
 				boost::asio::buffer(data),
 				boost::asio::as_tuple(boost::asio::use_awaitable)
 			);
@@ -91,6 +99,7 @@ boost::asio::awaitable<void> read_loop(tcp::socket& socket) {
             std::string res;
 
 			ss >> res;
+			std::cout << res << std::endl;
 			if(res == "Failed!")
 			{
 				mode = NORMAL;
