@@ -34,7 +34,7 @@ boost::asio::awaitable<void> read_loop(tcp::socket& socket) {
 				boost::asio::as_tuple(boost::asio::use_awaitable)
 			);
 
-			auto it = std::find(std::begin(data), std::end(data), '\0');
+			auto it = std::find(std::begin(data), std::begin(data)+n, '\0');
 			*it = ' ';
 			std::cout.write(data, n);
 			std::cout << std::endl;
@@ -45,7 +45,6 @@ boost::asio::awaitable<void> read_loop(tcp::socket& socket) {
             std::string res, res2;
 
             ss >> res >> res2;
-			std::cout <<"res = "<< res << ", res2 = " << res2 << std::endl;
 			if(res == "GoodBye!")
 			{
 				break;
@@ -68,6 +67,8 @@ boost::asio::awaitable<void> read_loop(tcp::socket& socket) {
 				boost::asio::buffer(data),
 				boost::asio::as_tuple(boost::asio::use_awaitable)
 			);
+			auto it = std::find(std::begin(data), std::begin(data)+n, '\0');
+			*it = ' ';
 			std::cout.write(data, n);
 			std::cout << std::endl;
 			
@@ -77,7 +78,6 @@ boost::asio::awaitable<void> read_loop(tcp::socket& socket) {
             std::string res, res2;
 			
 			ss >> res >> res2;
-			std::cout <<"res = "<< res << ", res2 = " << res2 << std::endl;
 			if(res == "Start!" or res2 == "Start!")
 			{
 				mode = PLAYING;
@@ -102,8 +102,7 @@ boost::asio::awaitable<void> read_loop(tcp::socket& socket) {
             std::string res;
 
 			ss >> res;
-			std::cout << res << std::endl;
-			if(res == "Failed!")
+			if(res == "Failed!" or res == "GameOver!")
 			{
 				mode = NORMAL;
 			}

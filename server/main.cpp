@@ -17,6 +17,8 @@
 #include <cstring>
 #include <sstream>
 #include <deque>
+#include <random>
+#include <iomanip>
 
 using boost::asio::ip::tcp;
 
@@ -58,6 +60,284 @@ public:
     void set_opponent(std::weak_ptr<Client> opponent) { this->opponent = opponent; }
     bool failed_connection() const { return opponent.lock() == nullptr; }
 };
+enum GridCell 
+{
+    MINE = -3
+    , EMPTY
+    , HIDDEN
+    , OPEN
+    , HINT_ONE
+    , HINT_TWO
+    , HINT_THREE
+    , HINT_FOUR
+    , HINT_FIVE
+    , HINT_SIX
+    , HINT_SEVEN
+    , HINT_EIGHT
+};
+
+#define GRIDCELLMATCH(X, OUT) case X: { OUT << #X" "; break; }
+
+class Room {
+private:
+    int id;
+    std::weak_ptr<Client> client1, client2;
+    bool turn, game_over;
+    std::array<GridCell,100> hidden_grid, shown_grid;
+
+    bool setup_turn()
+    {
+        static std::random_device rd;
+        static std::mt19937 gen(rd());
+        static std::uniform_int_distribution<> dist(true);
+        return dist(gen);
+    }
+    void fill_hidden_grid()
+    {
+        static std::random_device rd;
+        static std::mt19937 gen(rd());
+        static std::uniform_int_distribution<> dist(0, 100);
+        for(auto& cell : hidden_grid)
+        {
+            if(dist(gen) > 70)
+            {
+                cell = MINE;
+            }
+            else cell = EMPTY;
+        }
+    }
+    int count_neighbors(int x, int y) const 
+    {
+        int neighbors = 0;
+        if(x+1 < 10 and hidden_grid[y*10+x+1] == MINE)
+        {
+            neighbors++;
+        }
+        if(x-1 > -1 and hidden_grid[y*10+x-1] == MINE)
+        {
+            neighbors++;
+        }
+        if(y+1 < 10 and hidden_grid[(y+1)*10+x] == MINE)
+        {
+            neighbors++;
+        }
+        if(y-1 > -1 and hidden_grid[(y-1)*10+x] == MINE)
+        {
+            neighbors++;
+        }
+        if(x+1 < 10 and y+1 < 10 and hidden_grid[(y+1)*10+x+1] == MINE)
+        {
+            neighbors++;
+        }
+        if(x-1 > -1 and y+1 < 10 and hidden_grid[(y+1)*10+x-1] == MINE)
+        {
+            neighbors++;
+        }
+        if(x+1 < 10 and y-1 > -1 and hidden_grid[(y-1)*10+x+1] == MINE)
+        {
+            neighbors++;
+        }
+        if(x-1 > -1 and y-1 > -1 and hidden_grid[(y-1)*10+x-1] == MINE)
+        {
+            neighbors++;
+        }
+
+
+        return neighbors;
+    }
+public:
+    Room(
+        int id
+        , std::weak_ptr<Client> client1
+        , std::weak_ptr<Client> client2
+    ) 
+        : id(id)
+        , client1(client1)
+        , client2(client2)
+        , turn{setup_turn()}
+        , game_over{false}
+    {
+        std::fill(shown_grid.begin(), shown_grid.end(), HIDDEN);
+        fill_hidden_grid();
+    }
+    int get_id() const { return id; }
+    bool is_room_active() const { return client1.lock() != nullptr and client2.lock() != nullptr; }
+    bool is_turn(const std::string& name) const 
+    {
+        if(not is_room_active()) return false;
+        if(not turn and client1.lock()->get_name() == name)
+        {
+            return true;
+        }
+        else if(turn and client2.lock()->get_name() == name)
+        {
+            return true;
+        }
+        else return false;
+    }
+    std::string serialize_grid() const 
+    {
+        std::stringstream ss;
+        for(int i = 0; i<10; i++)
+        {
+            for(int j = 0; j < 10; j++)
+            {
+                switch(shown_grid[i*10+j])
+                {
+                GRIDCELLMATCH(MINE,ss)
+                GRIDCELLMATCH(HIDDEN,ss)
+                GRIDCELLMATCH(OPEN,ss)
+                GRIDCELLMATCH(HINT_ONE,ss)
+                GRIDCELLMATCH(HINT_TWO,ss)
+                GRIDCELLMATCH(HINT_THREE,ss)
+                GRIDCELLMATCH(HINT_FOUR,ss)
+                GRIDCELLMATCH(HINT_FIVE,ss)
+                GRIDCELLMATCH(HINT_SIX,ss)
+                GRIDCELLMATCH(HINT_SEVEN,ss)
+                GRIDCELLMATCH(HINT_EIGHT,ss)
+                default:
+                    ss << "INVALID ";
+                    break;
+                }
+
+            }
+            ss << std::endl;
+        }
+        return ss.str();
+    }
+    std::string serialize_hidden_grid() const 
+    {
+        std::stringstream ss;
+        for(int i = 0; i<10; i++)
+        {
+            for(int j = 0; j < 10; j++)
+            {
+                switch(hidden_grid[i*10+j])
+                {
+                case EMPTY:
+                    ss << "EMPTY ";
+                    break;
+                case MINE:
+                    ss << "MINE ";
+                    break;
+                default:
+                    ss << "INVALID ";
+                    break;
+                }
+
+            }
+            ss << std::endl;
+        }
+        return ss.str();
+    }
+    void flip_turn() { turn = not turn; }
+    bool is_game_over() { return game_over; }
+    bool flip_cell(int x, int y)
+    {
+        int index = y*10+x;
+        if(index >= 100 or x >= 10 or y >= 10 or x < 0 or y < 0) return false;
+        else if(shown_grid[index] != HIDDEN) return false;
+        else 
+        {
+            if(hidden_grid[index] == MINE)
+            {
+                shown_grid[index] = MINE;
+                game_over = true;
+            }
+            else 
+            {
+                int cnt = count_neighbors(x,y);
+                if(cnt == 0)
+                {
+                    if(x+1 < 10 )
+                    {
+                        flip_cell(x+1, y);
+                    }
+                    if(x-1 > -1 )
+                    {
+                        flip_cell(x-1, y);
+                    }
+                    if(y+1 < 10 )
+                    {
+                        flip_cell(x, y+1);
+                    }
+                    if(y-1 > -1 )
+                    {
+                        flip_cell(x, y-1);
+                    }
+                    if(x+1 < 10 and y+1 < 10)
+                    {
+                        flip_cell(x+1, y+1);
+                    }
+                    if(x-1 > -1 and y+1 < 10)
+                    {
+                        flip_cell(x-1, y+1);
+                    }
+                    if(x+1 < 10 and y-1 > -1)
+                    {
+                        flip_cell(x+1, y-1);
+                    }
+                    if(x-1 > -1 and y-1 > -1)
+                    {
+                        flip_cell(x-1, y-1);
+                    }
+                }
+                shown_grid[index] = static_cast<GridCell>(cnt);
+            }
+            return true;
+        }
+    }
+
+};
+
+class RoomManager
+{
+private:
+    std::vector<Room> rooms;
+    RoomManager() = default;
+    ~RoomManager() = default;
+
+public:
+    static RoomManager& get_instance() 
+    {
+        static RoomManager manager;
+        return manager;
+    }
+    void add_room(const Room& room)
+    {
+        rooms.push_back(room);
+    }
+    bool is_room_active(int id) const 
+    {
+        for(int i = 0; i < rooms.size(); i++)
+        {
+            if(rooms[i].get_id() == id && rooms[i].is_room_active())
+                return true;
+        }
+        return false;
+    }
+    std::optional<std::reference_wrapper<Room>> get_room(int id)
+    {
+        for(int i = 0; i < rooms.size(); i++)
+        {
+            if(rooms[i].get_id() == id)
+                return rooms[i];
+        }
+        return std::nullopt;
+    }
+    void clean_up_rooms()
+    {
+        std::erase_if(rooms, [](const Room& r) {
+            return not r.is_room_active(); 
+        });
+    }
+    std::size_t get_number_of_rooms() const { return rooms.size(); }
+    // 2. Delete copy and move operations to prevent duplication
+    RoomManager(const RoomManager&) = delete;
+    RoomManager& operator=(const RoomManager&) = delete;
+    RoomManager(RoomManager&&) = delete;
+    RoomManager& operator=(RoomManager&&) = delete;
+};
 
 class Queue 
 {
@@ -94,6 +374,8 @@ public:
 
             client1->set_room_id(id);
             client2->set_room_id(id);
+            Room room(id, client1, client2);
+            RoomManager::get_instance().add_room(room);
 
             client1->set_opponent(client2);
             client2->set_opponent(client1);
@@ -166,6 +448,13 @@ boost::asio::awaitable<void> serve(
                 returnMessage << "Your name was set to '" << name << "'";
                 co_await boost::asio::async_write(socket, boost::asio::buffer(returnMessage.str()));
             } 
+            else if(ins == "get_number_of_rooms")
+            {
+                std::size_t rooms = RoomManager::get_instance().get_number_of_rooms();
+                std::stringstream returnMessage;
+                returnMessage << rooms;
+                co_await boost::asio::async_write(socket, boost::asio::buffer(returnMessage.str()));
+            }
             else if(ins == "get_name") 
             {
                 co_await boost::asio::async_write(socket, boost::asio::buffer(client->get_name()));
@@ -180,9 +469,10 @@ boost::asio::awaitable<void> serve(
                 client_queue.enqueue(client->weak_from_this());
 
             }
-            else if(ins == "exit")
+            else if(ins == "exit" or ins == "quit")
             {
                 co_await boost::asio::async_write(socket, boost::asio::buffer("GoodBye!"));
+                RoomManager::get_instance().clean_up_rooms();
                 break;
             }
             else {
@@ -235,6 +525,7 @@ boost::asio::awaitable<void> serve(
 
             if(ec){
                 client = nullptr;
+                RoomManager::get_instance().clean_up_rooms();
                 break;
             }
         
@@ -244,6 +535,7 @@ boost::asio::awaitable<void> serve(
             ss >> ins;
             if(ins == "get_opponent_name")
             {
+                auto room = RoomManager::get_instance().get_room(client->get_room_id());
                 if(auto opponent = client->get_opponent().lock())
                 {
                     co_await boost::asio::async_write(
@@ -251,12 +543,22 @@ boost::asio::awaitable<void> serve(
                         , boost::asio::buffer("Success! "s + opponent->get_name())
                     );
                 }
+                else if(room.has_value() and room.value().get().is_game_over())
+                {
+                    co_await boost::asio::async_write(
+                        socket
+                        , boost::asio::buffer("GameOver!")
+                    );
+                    client->set_mode(NORMAL);
+                    continue;
+                }
                 else {
                     co_await boost::asio::async_write(
                         socket
                         , boost::asio::buffer("Failed!")
                     );
-                    break;
+                    client->set_mode(NORMAL);
+                    continue;
                 }
             }
             else if(ins == "get_room_id")
@@ -264,12 +566,22 @@ boost::asio::awaitable<void> serve(
                 int room_id = client->get_room_id();
                 std::stringstream ss;
                 ss << room_id;
+                auto room = RoomManager::get_instance().get_room(room_id);
 
                 if(client->failed_connection())
                 {
                     co_await boost::asio::async_write(
                         socket
                         , boost::asio::buffer("Failed!")
+                    );
+                    client->set_mode(NORMAL);
+                    continue;
+                }
+                else if(room.has_value() and room.value().get().is_game_over())
+                {
+                    co_await boost::asio::async_write(
+                        socket
+                        , boost::asio::buffer("GameOver!")
                     );
                     client->set_mode(NORMAL);
                     continue;
@@ -280,18 +592,201 @@ boost::asio::awaitable<void> serve(
                     , boost::asio::buffer(ss.str())
                 );
             }
+            else if(ins == "is_my_turn")
+            {
+                auto room = RoomManager::get_instance().get_room(client->get_room_id());
+                if(room.has_value())
+                {
+                    std::stringstream ss;
+                    ss << std::boolalpha << room.value().get().is_turn(client->get_name()) and not room.value().get().is_game_over();
+
+                    if(client->failed_connection())
+                    {
+                        co_await boost::asio::async_write(
+                            socket
+                            , boost::asio::buffer("Failed!")
+                        );
+                        client->set_mode(NORMAL);
+                        continue;
+                    }
+                    else if(room.value().get().is_game_over())
+                    {
+                        co_await boost::asio::async_write(
+                            socket
+                            , boost::asio::buffer("GameOver!")
+                        );
+                        client->set_mode(NORMAL);
+                        continue;
+                    }
+
+                    co_await boost::asio::async_write(
+                        socket
+                        , boost::asio::buffer(ss.str())
+                    );
+                }
+                else 
+                {
+                    co_await boost::asio::async_write(
+                        socket
+                        , boost::asio::buffer("Failed!")
+                    );
+                    client->set_mode(NORMAL);
+                }
+            }
+            else if(ins == "serialize_hidden_grid")
+            {
+                auto room = RoomManager::get_instance().get_room(client->get_room_id());
+                if(room.has_value())
+                {
+                    if(client->failed_connection())
+                    {
+                        co_await boost::asio::async_write(
+                            socket
+                            , boost::asio::buffer("Failed!")
+                        );
+                        client->set_mode(NORMAL);
+                        continue;
+                    }
+                    else if(room.value().get().is_game_over())
+                    {
+                        co_await boost::asio::async_write(
+                            socket
+                            , boost::asio::buffer("GameOver!")
+                        );
+                        client->set_mode(NORMAL);
+                        continue;
+                    }
+                    co_await boost::asio::async_write(
+                        socket
+                        , boost::asio::buffer(room.value().get().serialize_hidden_grid())
+                    );
+
+                }
+                else 
+                {
+                    if(client->failed_connection())
+                    {
+                        co_await boost::asio::async_write(
+                            socket
+                            , boost::asio::buffer("Failed!")
+                        );
+                        client->set_mode(NORMAL);
+                        continue;
+                    }
+                }
+            }
+            else if(ins == "serialize_grid")
+            {
+                auto room = RoomManager::get_instance().get_room(client->get_room_id());
+                if(room.has_value())
+                {
+                    if(client->failed_connection())
+                    {
+                        co_await boost::asio::async_write(
+                            socket
+                            , boost::asio::buffer("Failed!")
+                        );
+                        client->set_mode(NORMAL);
+                        continue;
+                    }
+                    else if(room.value().get().is_game_over())
+                    {
+                        co_await boost::asio::async_write(
+                            socket
+                            , boost::asio::buffer("GameOver!")
+                        );
+                        client->set_mode(NORMAL);
+                        continue;
+                    }
+                    co_await boost::asio::async_write(
+                        socket
+                        , boost::asio::buffer(room.value().get().serialize_grid())
+                    );
+
+                }
+                else 
+                {
+                    if(client->failed_connection())
+                    {
+                        co_await boost::asio::async_write(
+                            socket
+                            , boost::asio::buffer("Failed!")
+                        );
+                        client->set_mode(NORMAL);
+                        continue;
+                    }
+                }
+            }
+            else if(ins == "flip_cell")
+            {
+                int x, y;
+                ss >> x >> y;
+                auto room = RoomManager::get_instance().get_room(client->get_room_id());
+                if(room.has_value())
+                {
+                    if(client->failed_connection())
+                    {
+                        co_await boost::asio::async_write(
+                            socket
+                            , boost::asio::buffer("Failed!")
+                        );
+                        client->set_mode(NORMAL);
+                        continue;
+                    }
+                    else if(room.value().get().is_game_over())
+                    {
+                        co_await boost::asio::async_write(
+                            socket
+                            , boost::asio::buffer("GameOver!")
+                        );
+                        client->set_mode(NORMAL);
+                        continue;
+                    }
+                    if(room.value().get().flip_cell(x,y) and room.value().get().is_turn(client->get_name()))
+                    {
+                        std::stringstream returnMessage;
+                        returnMessage << "Success! The cell (" << x << ',' << y<<") has been flipped!\n";
+                        room.value().get().flip_turn();
+                        co_await boost::asio::async_write(
+                            socket
+                            , boost::asio::buffer(returnMessage.str())
+                        );
+                    }
+                    else {
+                        std::stringstream returnMessage;
+                        returnMessage << "Failed to flip the cell (" << x << '.' << y<<")!\n";
+                        co_await boost::asio::async_write(
+                            socket
+                            , boost::asio::buffer(returnMessage.str())
+                        );
+                    }
+                }
+
+            }
             else if(ins == "exit" or ins == "quit")
             {
                 co_await boost::asio::async_write(socket, boost::asio::buffer("GoodBye!"));
+                RoomManager::get_instance().clean_up_rooms();
                 break;
             }
             else 
             {
+                auto room = RoomManager::get_instance().get_room(client->get_room_id());
                 if(client->failed_connection())
                 {
                     co_await boost::asio::async_write(
                         socket
                         , boost::asio::buffer("Failed!")
+                    );
+                    client->set_mode(NORMAL);
+                    RoomManager::get_instance().clean_up_rooms();
+                    continue;
+                }
+                else if(room.has_value() and room.value().get().is_game_over())
+                {
+                    co_await boost::asio::async_write(
+                        socket
+                        , boost::asio::buffer("GameOver!")
                     );
                     client->set_mode(NORMAL);
                     continue;
@@ -301,6 +796,8 @@ boost::asio::awaitable<void> serve(
             }
         }
     }
+    client = nullptr;
+    RoomManager::get_instance().clean_up_rooms();
 
 }
 
