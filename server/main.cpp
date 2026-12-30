@@ -247,6 +247,7 @@ public:
             else 
             {
                 int cnt = count_neighbors(x,y);
+                shown_grid[index] = static_cast<GridCell>(cnt);
                 if(cnt == 0)
                 {
                     if(x+1 < 10 )
@@ -282,7 +283,6 @@ public:
                         flip_cell(x-1, y-1);
                     }
                 }
-                shown_grid[index] = static_cast<GridCell>(cnt);
             }
             return true;
         }
