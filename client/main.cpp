@@ -118,6 +118,7 @@ boost::asio::awaitable<void> read_loop(tcp::socket& socket) {
 			if(input.getInputType() == InputType::GET_NAME)
 			{
 				input.setCallbackMessage({std::begin(data), std::begin(data)+n});
+				input.setInputType(InputType::WAITING);
 			}
 			std::cout.write(data, n);
 			std::cout << std::endl;
@@ -192,6 +193,7 @@ boost::asio::awaitable<void> read_loop(tcp::socket& socket) {
 			{
 				msg = "quit";
 			}
+			else continue;
 			
 			std::memset(&data, 0, 1024);
 			co_await boost::asio::async_write(socket, boost::asio::buffer(msg));
@@ -209,6 +211,7 @@ boost::asio::awaitable<void> read_loop(tcp::socket& socket) {
 			)
 			{
 				input.setCallbackMessage({std::begin(data), std::begin(data)+n});
+				input.setInputType(InputType::WAITING);
 			}
 
             std::stringstream ss(data);
@@ -341,12 +344,17 @@ int main()
 			if(not opponentNameSet)
 			{
 				input.setInputType(InputType::GET_OPPONENT_NAME);
-				std::string name;
 				while(not input.hasMessageReceived());
-
-				opponent_name_text.setString("opponent: " + name);
-				input.setInputType(InputType::WAITING);
-				opponentNameSet = true;
+				std::string val;
+				std::stringstream ss(input.getCallbackMessage());
+				ss >> val;
+				if(val == "Success!")
+				{
+					ss >> val;
+					opponent_name_text.setString("opponent: " + val);
+					input.setInputType(InputType::WAITING);
+					opponentNameSet = true;
+				}
 			}
 			if(not hiddenGridSet)
 			{

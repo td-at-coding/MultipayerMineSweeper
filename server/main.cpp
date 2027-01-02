@@ -515,7 +515,6 @@ boost::asio::awaitable<void> serve(
         else if(client->get_mode() == INGAME)
         {
             std::memset(&data_received, 0, 1024);
-    
             auto [ec, n] = co_await socket.async_read_some(
                 boost::asio::buffer(data_received),
                 boost::asio::as_tuple(boost::asio::use_awaitable));
