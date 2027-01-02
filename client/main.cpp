@@ -96,12 +96,10 @@ boost::asio::awaitable<void> read_loop(tcp::socket& socket) {
 			else if(input.getInputType() == InputType::PLAY)
 			{
 				msg = "play";
-				input.setInputType(InputType::WAITING);
 			}
 			else if(input.getInputType() == InputType::GET_NAME)
 			{
 				msg = "get_name";
-				input.setInputType(InputType::WAITING);
 			}
 			else if(input.getInputType() == InputType::EXIT)
 			{
@@ -117,7 +115,10 @@ boost::asio::awaitable<void> read_loop(tcp::socket& socket) {
 
 			auto it = std::find(std::begin(data), std::begin(data)+n, '\0');
 			*it = ' ';
-			input.setCallbackMessage({std::begin(data), std::begin(data)+n});
+			if(input.getInputType() == InputType::GET_NAME)
+			{
+				input.setCallbackMessage({std::begin(data), std::begin(data)+n});
+			}
 			std::cout.write(data, n);
 			std::cout << std::endl;
 			
@@ -171,7 +172,6 @@ boost::asio::awaitable<void> read_loop(tcp::socket& socket) {
 		}
 		else if(mode == PLAYING) 
 		{
-			std::memset(&data, 0, 1024);
 			// std::cout << "minesweeper (PlayMode)> ";
 			// std::getline(std::cin, msg);
 			if(input.getInputType() == InputType::WAITING)
@@ -188,7 +188,12 @@ boost::asio::awaitable<void> read_loop(tcp::socket& socket) {
 			{
 				msg = "serialize_hidden_grid";
 			}
+			else if(input.getInputType() == InputType::EXIT)
+			{
+				msg = "quit";
+			}
 			
+			std::memset(&data, 0, 1024);
 			co_await boost::asio::async_write(socket, boost::asio::buffer(msg));
 			
 			auto [ec, n] = co_await socket.async_read_some(
@@ -197,7 +202,14 @@ boost::asio::awaitable<void> read_loop(tcp::socket& socket) {
 			);
 			std::cout.write(data, n);
 			std::cout << std::endl;
-			input.setCallbackMessage({std::begin(data), std::begin(data)+n});
+			if(
+				input.getInputType() == InputType::GET_OPPONENT_NAME
+				or input.getInputType() == InputType::GET_SHOWN_GRID
+				or input.getInputType() == InputType::GET_HIDDEN_GRID
+			)
+			{
+				input.setCallbackMessage({std::begin(data), std::begin(data)+n});
+			}
 
             std::stringstream ss(data);
             std::string res;
@@ -264,7 +276,7 @@ int main()
 	play_text.setPosition(sf::Vector2f{400.0f - playTextRect.size.x / 2.0f, 600.0f * 1.0f / 3.0f - playTextRect.size.y / 2.0f });
 	exit_text.setPosition(sf::Vector2f{400.0f - exitTextRect.size.x / 2.0f, 600.0f * 2.0f / 3.0f - exitTextRect.size.y / 2.0f });
 	waiting_text.setPosition(sf::Vector2f{400.0f - waitingTextRect.size.x / 2.0f, 300.0f - waitingTextRect.size.y / 2.0f });
-	opponent_name_text.setPosition(sf::Vector2f(700,0));
+	opponent_name_text.setPosition(sf::Vector2f(450,0));
 	input.setInputType(InputType::GET_NAME);
 
 	while(not input.hasMessageReceived());
@@ -329,10 +341,10 @@ int main()
 			if(not opponentNameSet)
 			{
 				input.setInputType(InputType::GET_OPPONENT_NAME);
-
+				std::string name;
 				while(not input.hasMessageReceived());
 
-				opponent_name_text.setString("opponent: " + input.getCallbackMessage());
+				opponent_name_text.setString("opponent: " + name);
 				input.setInputType(InputType::WAITING);
 				opponentNameSet = true;
 			}
